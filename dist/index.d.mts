@@ -110,4 +110,48 @@ declare const DEFAULT_RUBRIC: Rubric;
 declare function verifyEnvelope(msg: Partial<Message>, rubric?: Rubric): VerificationResult;
 declare function repairEnvelope(msg: Partial<Message>, rubric?: Rubric, maxRounds?: number): RepairResult;
 
-export { type Consumer, DEFAULT_RUBRIC, type Message, type RepairResult, type RepairRoundLog, type Rubric, type RubricCheck, type Subscription, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, repairEnvelope, verifyEnvelope };
+interface MedallionStreamOptions {
+    businessKeyField: string;
+    timestampField?: string;
+    partitionStrategy?: 'daily' | 'hourly';
+    requiredFields?: string[];
+}
+interface BronzeRecord<T = unknown> {
+    _ingested_at: number;
+    _partition_key: string;
+    _raw_payload: T;
+    _message_id: string;
+    _topic: string;
+}
+interface SilverRecord<T = Record<string, unknown>> {
+    _record_id: string;
+    _business_key: string;
+    _partition_key: string;
+    _processed_at: number;
+    data: T;
+}
+interface Scd2DimensionRecord<T = Record<string, unknown>> {
+    _surrogate_key: string;
+    _business_key: string;
+    _effective_from: string;
+    _effective_to: string | null;
+    _is_current: boolean;
+    _version: number;
+    _state_hash: string;
+    data: T;
+}
+interface QuarantineRecord {
+    message_id: string;
+    reason: string;
+    timestamp: number;
+    raw_payload?: unknown;
+}
+interface MedallionBatchResult<T = Record<string, unknown>> {
+    bronze_count: number;
+    silver_records: SilverRecord<T>[];
+    gold_scd2_records: Scd2DimensionRecord<T>[];
+    quarantine_records: QuarantineRecord[];
+}
+declare function processMedallionStream<T extends Record<string, unknown> = Record<string, unknown>>(messages: Message[], options: MedallionStreamOptions, existingDimensions?: Scd2DimensionRecord<T>[]): MedallionBatchResult<T>;
+
+export { type BronzeRecord, type Consumer, DEFAULT_RUBRIC, type MedallionBatchResult, type MedallionStreamOptions, type Message, type QuarantineRecord, type RepairResult, type RepairRoundLog, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, processMedallionStream, repairEnvelope, verifyEnvelope };

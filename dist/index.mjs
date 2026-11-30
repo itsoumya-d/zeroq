@@ -921,9 +921,122 @@ function repairEnvelope(msg, rubric = DEFAULT_RUBRIC, maxRounds = 3) {
     unresolved: finalV.violations
   };
 }
+
+// src/lakehouse-medallion.ts
+function computeDeterministicHash(content) {
+  let h1 = 3735928559 ^ 0;
+  let h2 = 1103547991 ^ 0;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(16, "0");
+}
+function formatPartitionDate(ts, strategy) {
+  const d = new Date(ts);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  if (strategy === "hourly") {
+    return `${yyyy}-${mm}-${dd}T${String(d.getUTCHours()).padStart(2, "0")}:00:00Z`;
+  }
+  return `${yyyy}-${mm}-${dd}`;
+}
+function computeStateHash(payload) {
+  const sortedKeys = Object.keys(payload).sort();
+  const sortedObj = {};
+  for (const k of sortedKeys) sortedObj[k] = payload[k];
+  return computeDeterministicHash(JSON.stringify(sortedObj));
+}
+function resolveTimestampIso(payload, fallbackTs, tsField) {
+  if (tsField && tsField in payload) {
+    const val = payload[tsField];
+    if (typeof val === "number" && Number.isFinite(val)) return new Date(val).toISOString();
+    if (typeof val === "string" && !isNaN(Date.parse(val))) return new Date(val).toISOString();
+  }
+  return new Date(fallbackTs).toISOString();
+}
+function processMedallionStream(messages, options, existingDimensions) {
+  if (!options || typeof options !== "object" || typeof options.businessKeyField !== "string" || !options.businessKeyField.trim()) {
+    throw new TypeError("MedallionStreamOptions requires a valid string businessKeyField");
+  }
+  if (!Array.isArray(messages)) {
+    throw new TypeError("messages parameter must be an array of Message objects");
+  }
+  const strategy = options.partitionStrategy || "daily";
+  const silverRecords = [];
+  const quarantineRecords = [];
+  let bronzeCount = 0;
+  for (const msg of messages) {
+    if (!msg || typeof msg !== "object" || typeof msg.id !== "string") {
+      quarantineRecords.push({
+        message_id: msg && typeof msg === "object" && typeof msg.id === "string" ? msg.id : "unknown",
+        reason: "malformed_message_envelope",
+        timestamp: Date.now(),
+        raw_payload: msg
+      });
+      continue;
+    }
+    bronzeCount++;
+    const msgTs = typeof msg.timestamp === "number" && Number.isFinite(msg.timestamp) ? msg.timestamp : Date.now();
+    const partitionKey = formatPartitionDate(msgTs, strategy);
+    if (!msg.payload || typeof msg.payload !== "object" || Array.isArray(msg.payload)) {
+      quarantineRecords.push({ message_id: msg.id, reason: "invalid_payload_object", timestamp: msgTs, raw_payload: msg.payload });
+      continue;
+    }
+    const payload = msg.payload;
+    const rawBusinessKey = payload[options.businessKeyField];
+    if (rawBusinessKey === void 0 || rawBusinessKey === null || String(rawBusinessKey).trim() === "") {
+      quarantineRecords.push({ message_id: msg.id, reason: `missing_business_key_${options.businessKeyField}`, timestamp: msgTs, raw_payload: payload });
+      continue;
+    }
+    if (Array.isArray(options.requiredFields)) {
+      const missing = options.requiredFields.find((req) => !(req in payload) || payload[req] === void 0 || payload[req] === null);
+      if (missing) {
+        quarantineRecords.push({ message_id: msg.id, reason: `missing_required_field_${missing}`, timestamp: msgTs, raw_payload: payload });
+        continue;
+      }
+    }
+    silverRecords.push({ _record_id: msg.id, _business_key: String(rawBusinessKey), _partition_key: partitionKey, _processed_at: Date.now(), data: { ...payload } });
+  }
+  const dimensionsByEntity = /* @__PURE__ */ new Map();
+  if (Array.isArray(existingDimensions)) {
+    for (const dim of existingDimensions) {
+      const arr = dimensionsByEntity.get(dim._business_key) || [];
+      arr.push({ ...dim });
+      dimensionsByEntity.set(dim._business_key, arr);
+    }
+  }
+  for (const silver of silverRecords) {
+    const bKey = silver._business_key;
+    const entityDims = dimensionsByEntity.get(bKey) || [];
+    const stateHash = computeStateHash(silver.data);
+    const effectiveFrom = resolveTimestampIso(silver.data, silver._processed_at, options.timestampField);
+    const activeIdx = entityDims.findIndex((d) => d._is_current);
+    if (activeIdx >= 0) {
+      const activeDim = entityDims[activeIdx];
+      if (activeDim._state_hash === stateHash) continue;
+      activeDim._effective_to = effectiveFrom;
+      activeDim._is_current = false;
+      const surrogateKey = computeDeterministicHash(`${bKey}:${effectiveFrom}:${stateHash}`);
+      entityDims.push({ _surrogate_key: surrogateKey, _business_key: bKey, _effective_from: effectiveFrom, _effective_to: null, _is_current: true, _version: activeDim._version + 1, _state_hash: stateHash, data: { ...silver.data } });
+    } else {
+      const surrogateKey = computeDeterministicHash(`${bKey}:${effectiveFrom}:${stateHash}`);
+      entityDims.push({ _surrogate_key: surrogateKey, _business_key: bKey, _effective_from: effectiveFrom, _effective_to: null, _is_current: true, _version: 1, _state_hash: stateHash, data: { ...silver.data } });
+    }
+    dimensionsByEntity.set(bKey, entityDims);
+  }
+  const allDimensions = [];
+  for (const dims of dimensionsByEntity.values()) allDimensions.push(...dims);
+  return { bronze_count: bronzeCount, silver_records: silverRecords, gold_scd2_records: allDimensions, quarantine_records: quarantineRecords };
+}
 export {
   DEFAULT_RUBRIC,
   ZeroQ,
+  processMedallionStream,
   repairEnvelope,
   verifyEnvelope
 };
