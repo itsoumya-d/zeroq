@@ -407,6 +407,35 @@ ZeroQ includes a built-in envelope verification and mechanical repair loop (`rub
 
 ---
 
+## Lakehouse Medallion Streaming & SCD Type 2 Engine
+
+ZeroQ includes streaming ingestion into Lakehouse Medallion architecture (Bronze, Silver, Gold) with Slowly Changing Dimension (SCD Type 2) state projection.
+
+### Capabilities
+- **Bronze Layer (Raw Audit):** Raw message ingestion envelopes recording arrival timestamp, partition key, and intact payload.
+- **Silver Layer (Cleansed):** Schema conformance checks, mandatory business keys, quarantine routing for malformed envelopes, and automated date partitioning.
+- **Gold Layer (SCD Type 2):** Deterministic SHA-256 state hashing, temporal closed intervals (`effective_from`, `effective_to`, `is_current`), and surrogate keys without duplicate delta generation.
+
+### Runnable Example
+
+```typescript
+import { processMedallionStream } from 'zeroq';
+
+const batch = [
+  { id: '1', topic: 'crm.users', timestamp: Date.now(), seq: 1, retryCount: 0, payload: { user_id: 'u1', tier: 'pro' } },
+  { id: '2', topic: 'crm.users', timestamp: Date.now() + 1000, seq: 2, retryCount: 0, payload: { user_id: 'u1', tier: 'enterprise' } }
+];
+
+const res = processMedallionStream(batch, { businessKeyField: 'user_id', partitionStrategy: 'daily' });
+console.log(`Silver records: ${res.silver_records.length}, Gold SCD2 versions: ${res.gold_scd2_records.length}`);
+```
+
+### Operational Boundaries
+- **Micro-Batch Processing:** In-memory stream partitioning up to 50,000 events per invocation.
+- **Fault Isolation:** Corrupted payloads and records missing business keys are routed to `quarantine_records` with error reason codes without interrupting streaming execution.
+
+---
+
 ## Author & License
 
 **Author:** Soumya Debnath  
