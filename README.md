@@ -436,6 +436,21 @@ console.log(`Silver records: ${res.silver_records.length}, Gold SCD2 versions: $
 
 ---
 
+## Use it from an agent
+
+Run ZeroQ envelope verification, repair previews, and medallion transforms directly from Claude Code, Codex, or Cursor using [skills/zeroq/SKILL.md](skills/zeroq/SKILL.md):
+
+```bash
+git clone https://github.com/itsoumya-d/zeroq.git
+cd zeroq
+npm ci && npm run build
+```
+
+First prompt to give your coding agent:
+> Use `skills/zeroq/SKILL.md` to verify `events.json`, preview any envelope repairs with `--dry-run`, and summarize the medallion Bronze/Silver/Gold counts.
+
+---
+
 ## Author & License
 
 **Author:** Soumya Debnath  
