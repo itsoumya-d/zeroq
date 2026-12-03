@@ -154,4 +154,74 @@ interface MedallionBatchResult<T = Record<string, unknown>> {
 }
 declare function processMedallionStream<T extends Record<string, unknown> = Record<string, unknown>>(messages: Message[], options: MedallionStreamOptions, existingDimensions?: Scd2DimensionRecord<T>[]): MedallionBatchResult<T>;
 
-export { type BronzeRecord, type Consumer, DEFAULT_RUBRIC, type MedallionBatchResult, type MedallionStreamOptions, type Message, type QuarantineRecord, type RepairResult, type RepairRoundLog, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, processMedallionStream, repairEnvelope, verifyEnvelope };
+type ModelStage = 'candidate' | 'staging' | 'production' | 'archived';
+interface DatasetVersionRef {
+    datasetId: string;
+    snapshotHash: string;
+    rowCount: number;
+}
+interface ExperimentMetrics {
+    accuracy: number;
+    p95LatencyMs: number;
+    maxGroupDisparity: number;
+}
+interface ExperimentRun {
+    runId: string;
+    modelName: string;
+    dataset: DatasetVersionRef;
+    params: Record<string, string | number | boolean>;
+    metrics: ExperimentMetrics;
+    artifactDigest: string;
+}
+interface PromotionPolicy {
+    minAccuracy: number;
+    maxP95LatencyMs: number;
+    maxDisparity: number;
+    maxPsiDrift: number;
+}
+interface RegistryEntry {
+    modelName: string;
+    version: number;
+    stage: ModelStage;
+    run: ExperimentRun;
+    promotedAtMs: number;
+}
+interface DriftObservation {
+    psiScore: number;
+    observedAccuracy: number;
+    observedP95LatencyMs: number;
+}
+interface RetrainingTriggerDecision {
+    shouldRetrain: boolean;
+    reasons: string[];
+    severity: 'none' | 'warning' | 'critical';
+    auditHash: string;
+}
+interface SuiteEvaluationSummary {
+    total: number;
+    promotedCount: number;
+    passRate: number;
+    decisions: boolean[];
+    suiteDigest: string;
+}
+declare class MlopsRegistryError extends Error {
+    readonly code: string;
+    constructor(code: string, message: string);
+}
+declare class ModelLineageRegistry {
+    private readonly policy;
+    private readonly entries;
+    constructor(policy: PromotionPolicy);
+    registerExperiment(run: ExperimentRun): RegistryEntry;
+    getEntry(modelName: string, version: number): RegistryEntry;
+    promoteModel(modelName: string, version: number, targetStage: 'staging' | 'production', nowMs?: number): RegistryEntry;
+    evaluateDriftAndTrigger(modelName: string, observation: DriftObservation, triggerSink?: (payload: {
+        modelName: string;
+        version: number;
+        reasons: string[];
+        auditHash: string;
+    }) => void): RetrainingTriggerDecision;
+}
+declare function evaluateModelSuite(runs: ExperimentRun[], policy: PromotionPolicy): SuiteEvaluationSummary;
+
+export { type BronzeRecord, type Consumer, DEFAULT_RUBRIC, type DatasetVersionRef, type DriftObservation, type ExperimentMetrics, type ExperimentRun, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyEnvelope };

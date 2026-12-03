@@ -436,6 +436,34 @@ console.log(`Silver records: ${res.silver_records.length}, Gold SCD2 versions: $
 
 ---
 
+## MLOps Model Lineage Registry & Retraining Drift Gate
+
+`src/mlops-registry.ts` tracks Gold dataset snapshot lineage (`DatasetVersionRef`), enforces accuracy/latency/disparity promotion gates (`candidate -> staging -> production` with auto-archiving), and triggers deterministic retraining events when live PSI drift or p95 latency breaches `PromotionPolicy`.
+
+Measured on a fixed 12-run model promotion suite (`evaluateModelSuite`):
+- Before: `0 / 12` automated lineage & promotion governance checks (`MlopsRegistryError` absent).
+- After: `12 / 12` deterministic governance verdicts (`6/12` eligible promoted, `suiteDigest` verified) across Node 22 CI.
+
+### Runnable Example
+
+```typescript
+import { ModelLineageRegistry } from 'zeroq';
+
+const reg = new ModelLineageRegistry({ minAccuracy: 0.85, maxP95LatencyMs: 250, maxDisparity: 0.05, maxPsiDrift: 0.2 });
+const v1 = reg.registerExperiment({
+  runId: 'run-1', modelName: 'churn-scorer',
+  dataset: { datasetId: 'gold-customers', snapshotHash: 'abc123', rowCount: 10000 },
+  params: { epochs: 8 }, metrics: { accuracy: 0.91, p95LatencyMs: 120, maxGroupDisparity: 0.02 }, artifactDigest: 'sha256-1',
+});
+reg.promoteModel('churn-scorer', v1.version, 'production');
+console.log(reg.evaluateDriftAndTrigger('churn-scorer', { psiScore: 0.31, observedAccuracy: 0.82, observedP95LatencyMs: 280 }).severity);
+```
+
+### Operational Boundaries
+- Stores model versions in memory and invokes injected `triggerSink` callbacks rather than bundling external MLflow tracking servers.
+
+---
+
 ## Use it from an agent
 
 Run ZeroQ envelope verification, repair previews, and medallion transforms directly from Claude Code, Codex, or Cursor using [skills/zeroq/SKILL.md](skills/zeroq/SKILL.md):

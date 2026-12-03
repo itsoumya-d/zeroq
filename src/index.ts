@@ -7,3 +7,4 @@ export * from './types';
 export * from './zeroq';
 export * from './verify-repair';
 export * from './lakehouse-medallion';
+export * from './mlops-registry';
