@@ -154,6 +154,40 @@ interface MedallionBatchResult<T = Record<string, unknown>> {
 }
 declare function processMedallionStream<T extends Record<string, unknown> = Record<string, unknown>>(messages: Message[], options: MedallionStreamOptions, existingDimensions?: Scd2DimensionRecord<T>[]): MedallionBatchResult<T>;
 
+interface NumericBounds {
+    min?: number;
+    max?: number;
+}
+interface CompactionOptions extends MedallionStreamOptions {
+    watermarkMs?: number;
+    maxLateMs?: number;
+    numericBounds?: Record<string, NumericBounds>;
+}
+interface CompactionCheckpoint<T extends Record<string, unknown> = Record<string, unknown>> {
+    seenMessageIds: string[];
+    highWatermarkMs: number;
+    goldDimensions: Scd2DimensionRecord<T>[];
+}
+interface RejectedRecord extends QuarantineRecord {
+    stage: 'dedup' | 'watermark' | 'schema' | 'bounds';
+}
+interface CompactionResult<T extends Record<string, unknown> = Record<string, unknown>> {
+    rowsIn: number;
+    rowsOut: number;
+    rowsRejected: number;
+    duplicatesDropped: number;
+    watermarkRejected: number;
+    schemaQuarantined: number;
+    conservationOk: boolean;
+    elapsedMs: number;
+    highWatermarkMs: number;
+    partitions: Record<string, SilverRecord<T>[]>;
+    goldDimensions: Scd2DimensionRecord<T>[];
+    rejected: RejectedRecord[];
+    checkpoint: CompactionCheckpoint<T>;
+}
+declare function compactMedallionBatch<T extends Record<string, unknown> = Record<string, unknown>>(messages: Message[], options: CompactionOptions, checkpoint?: CompactionCheckpoint<T>): CompactionResult<T>;
+
 type ModelStage = 'candidate' | 'staging' | 'production' | 'archived';
 interface DatasetVersionRef {
     datasetId: string;
@@ -224,4 +258,4 @@ declare class ModelLineageRegistry {
 }
 declare function evaluateModelSuite(runs: ExperimentRun[], policy: PromotionPolicy): SuiteEvaluationSummary;
 
-export { type BronzeRecord, type Consumer, DEFAULT_RUBRIC, type DatasetVersionRef, type DriftObservation, type ExperimentMetrics, type ExperimentRun, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyEnvelope };
+export { type BronzeRecord, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type Consumer, DEFAULT_RUBRIC, type DatasetVersionRef, type DriftObservation, type ExperimentMetrics, type ExperimentRun, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedRecord, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, compactMedallionBatch, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyEnvelope };

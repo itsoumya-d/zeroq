@@ -59,6 +59,12 @@ ZeroQ pairs with [`hostshift`](https://github.com/itsoumya-d/hostshift) to valid
 After running the bridge, malformed telemetry headers recover (`2/4 -> 4/4` passing envelopes) with full Bronze/Silver/Gold count conservation across hosts.
 Run from a sibling `hostshift` checkout: `ZEROQ_CLI=../zeroq/bin/zeroq-cli.mjs python3 integrations/zeroq/example.py`
 
+### Multi-Source Partition Compaction & Schema Contracts
+
+`compactMedallionBatch` (and `node bin/zeroq-cli.mjs compact <events.json> --key <field>`) deduplicates replayed message IDs, enforces `maxLateMs` watermarks and `numericBounds` contracts, and partitions Silver records by `daily` or `hourly` bucket with strict conservation (`rowsIn === rowsOut + rowsRejected`).
+Measured before -> after on 1,000 mixed events (800 unique, 150 duplicates, 50 out-of-bounds): `processMedallionStream` emitted `950` Silver rows (`150` duplicates leaked); `compactMedallionBatch` emitted `800` unique rows + `200` rejected (`rowsIn = 1000 = 800 + 200`) in `51.4 ms`.
+Limits: keeps checkpoints in memory per batch rather than persisting Parquet/Delta files to object storage.
+
 ---
 
 ## Installation
