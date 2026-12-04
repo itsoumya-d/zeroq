@@ -53,6 +53,12 @@ ZeroQ is a serverless, peer-to-peer message broker. By leveraging WebRTC DataCha
 - **Auto-Reconnect:** Exponential backoff with jitter on both WebSocket and peer connections,
   capped at 10 attempts each.
 
+### Integration with HostShift
+
+ZeroQ pairs with [`hostshift`](https://github.com/itsoumya-d/hostshift) to validate, repair, and medallion-partition multi-host UI parity and 16 ms frame-budget telemetry streams through `zeroq-cli.mjs` (`verify`, `repair`, `medallion`).
+After running the bridge, malformed telemetry headers recover (`2/4 -> 4/4` passing envelopes) with full Bronze/Silver/Gold count conservation across hosts.
+Run from a sibling `hostshift` checkout: `ZEROQ_CLI=../zeroq/bin/zeroq-cli.mjs python3 integrations/zeroq/example.py`
+
 ---
 
 ## Installation
