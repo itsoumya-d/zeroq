@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { verifyEnvelope, repairEnvelope, processMedallionStream } from '../dist/index.mjs';
+import { verifyEnvelope, repairEnvelope, processMedallionStream, compactMedallionBatch } from '../dist/index.mjs';
 
 function fail(message, code = 1) {
   process.stderr.write(`Error: ${message}\n`);
@@ -12,19 +12,17 @@ function fail(message, code = 1) {
 
 function parseArgs(argv) {
   const [, , cmd, target, ...rest] = argv;
-  const flags = { dryRun: false, write: false, yes: false, key: '', partition: 'daily' };
+  const flags = { dryRun: false, write: false, yes: false, key: '', partition: 'daily', maxLateMs: undefined, watermarkMs: undefined };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === '--dry-run') flags.dryRun = true;
     else if (a === '--write') flags.write = true;
     else if (a === '--yes') flags.yes = true;
-    else if (a === '--key') {
-      flags.key = rest[++i] || '';
-    } else if (a === '--partition') {
-      flags.partition = rest[++i] || '';
-    } else {
-      fail(`unknown option '${a}'`);
-    }
+    else if (a === '--key') flags.key = rest[++i] || '';
+    else if (a === '--partition') flags.partition = rest[++i] || '';
+    else if (a === '--max-late-ms') flags.maxLateMs = Number(rest[++i]);
+    else if (a === '--watermark-ms') flags.watermarkMs = Number(rest[++i]);
+    else fail(`unknown option '${a}'`);
   }
   return { cmd, target, flags };
 }
@@ -111,8 +109,37 @@ function cmdMedallion(filePath, flags) {
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
 }
 
+function cmdCompact(filePath, flags) {
+  if (!flags.key || !flags.key.trim()) fail('compact requires --key <businessKeyField>');
+  if (flags.partition !== 'daily' && flags.partition !== 'hourly') {
+    fail(`unsupported partition strategy '${flags.partition}' (use 'daily' or 'hourly')`);
+  }
+  const { data } = readEventsFile(filePath);
+  const res = compactMedallionBatch(data, {
+    businessKeyField: flags.key.trim(),
+    partitionStrategy: flags.partition,
+    ...(flags.maxLateMs !== undefined ? { maxLateMs: flags.maxLateMs } : {}),
+    ...(flags.watermarkMs !== undefined ? { watermarkMs: flags.watermarkMs } : {}),
+  });
+  const out = {
+    rowsIn: res.rowsIn,
+    rowsOut: res.rowsOut,
+    rowsRejected: res.rowsRejected,
+    duplicatesDropped: res.duplicatesDropped,
+    watermarkRejected: res.watermarkRejected,
+    schemaQuarantined: res.schemaQuarantined,
+    conservationOk: res.conservationOk,
+    elapsedMs: res.elapsedMs,
+    partitionKeys: Object.keys(res.partitions),
+    partitions: res.partitions,
+    rejected: res.rejected,
+  };
+  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+}
+
 const { cmd, target, flags } = parseArgs(process.argv);
 if (cmd === 'verify') cmdVerify(target);
 else if (cmd === 'repair') cmdRepair(target, flags);
 else if (cmd === 'medallion') cmdMedallion(target, flags);
-else fail(`unknown command '${cmd || ''}' (expected verify | repair | medallion)`);
+else if (cmd === 'compact') cmdCompact(target, flags);
+else fail(`unknown command '${cmd || ''}' (expected verify | repair | medallion | compact)`);
