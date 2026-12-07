@@ -59,6 +59,12 @@ ZeroQ pairs with [`hostshift`](https://github.com/itsoumya-d/hostshift) to valid
 After running the bridge, malformed telemetry headers recover (`2/4 -> 4/4` passing envelopes) with full Bronze/Silver/Gold count conservation across hosts.
 Run from a sibling `hostshift` checkout: `ZEROQ_CLI=../zeroq/bin/zeroq-cli.mjs python3 integrations/zeroq/example.py`
 
+### Integration with Surface-Karya
+
+ZeroQ pairs with [`surface-karya`](https://github.com/itsoumya-d/surface-karya) so `compactAndVerifySurface` compacts raw event streams (`rowsIn === rowsOut + rowsRejected`) and verifies the resulting Generative UI `card` envelope via `python3 -m surface_karya.cli verify` without copying code.
+Measured before -> after on a 5-event fixture: `2` manual CLI commands across separate checkouts -> `1` command in `154.83 ms` (`rowsIn=5 -> rowsOut=3, rowsRejected=2`, rubric score `100/100`, `passed=true`; limit: requires a local `surface-karya` checkout and keeps checkpoints in memory).
+Run against a sibling `surface-karya` checkout: `SURFACE_KARYA_DIR=../surface-karya node integrations/surface-karya/example.mjs`
+
 ### Multi-Source Partition Compaction & Schema Contracts
 
 `compactMedallionBatch` (and `node bin/zeroq-cli.mjs compact <events.json> --key <field>`) deduplicates replayed message IDs, enforces `maxLateMs` watermarks and `numericBounds` contracts, and partitions Silver records by `daily` or `hourly` bucket with strict conservation (`rowsIn === rowsOut + rowsRejected`).
