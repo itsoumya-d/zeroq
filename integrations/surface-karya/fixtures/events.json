@@ -1,0 +1,42 @@
+[
+  {
+    "id": "evt-001",
+    "topic": "ingest.orders",
+    "timestamp": 1732924800000,
+    "seq": 1,
+    "retryCount": 0,
+    "payload": { "order_id": "ord-101", "amount": 42 }
+  },
+  {
+    "id": "evt-001",
+    "topic": "ingest.orders",
+    "timestamp": 1732924800000,
+    "seq": 1,
+    "retryCount": 1,
+    "payload": { "order_id": "ord-101", "amount": 42 }
+  },
+  {
+    "id": "evt-002",
+    "topic": "ingest.orders",
+    "timestamp": 1732932000000,
+    "seq": 2,
+    "retryCount": 0,
+    "payload": { "order_id": "ord-102", "amount": 85 }
+  },
+  {
+    "id": "evt-003",
+    "topic": "ingest.orders",
+    "timestamp": 1733011200000,
+    "seq": 3,
+    "retryCount": 0,
+    "payload": { "order_id": "ord-103", "amount": 19 }
+  },
+  {
+    "id": "evt-bad-004",
+    "topic": "ingest.orders",
+    "timestamp": 1733014800000,
+    "seq": 4,
+    "retryCount": 0,
+    "payload": { "amount": 12 }
+  }
+]
