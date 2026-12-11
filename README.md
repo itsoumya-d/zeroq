@@ -71,6 +71,28 @@ Run against a sibling `surface-karya` checkout: `SURFACE_KARYA_DIR=../surface-ka
 Measured before -> after on 1,000 mixed events (800 unique, 150 duplicates, 50 out-of-bounds): `processMedallionStream` emitted `950` Silver rows (`150` duplicates leaked); `compactMedallionBatch` emitted `800` unique rows + `200` rejected (`rowsIn = 1000 = 800 + 200`) in `51.4 ms`.
 Limits: keeps checkpoints in memory per batch rather than persisting Parquet/Delta files to object storage.
 
+### Cloud Platform & Deployment Preflight Controls
+
+`auditDeploymentBundle` (and `node bin/zeroq-cli.mjs preflight <bundle.json>`) validates compiled IaC manifests (`bicep`, `terraform`, `arm`, or `hybrid` Azure/on-prem VM bundles) and CI/CD pipeline policies across six deterministic controls before rollout: non-empty resource inventory, TLS >= 1.2 (`1.2` or `1.3`), private networking on strict environments (`prod` / `hybrid`), Managed Identity enforcement, secret-store reference hygiene (blocking plaintext literals), and automated tests + approval/signing delivery gates, emitting actionable runbook steps and CI exit codes (`0` pass, `1` fail).
+
+```bash
+node bin/zeroq-cli.mjs preflight bundle.json
+```
+
+```typescript
+import { auditDeploymentBundle } from './dist/index.mjs';
+
+const report = auditDeploymentBundle({
+  environment: 'prod',
+  iacProvider: 'bicep',
+  pipeline: { ciProvider: 'github-actions', testsEnabled: true, approvalGateRequired: true, artifactSigned: true },
+  resources: [{ name: 'lms-api', kind: 'azure-app-service', tlsMinVersion: '1.2', publicNetworkAccess: 'Disabled', privateEndpoint: true, managedIdentity: true, secrets: { DB_CONN: '@Microsoft.KeyVault(SecretUri=https://vault.example/secrets/db)' } }],
+});
+```
+
+Measured before -> after on a 5-violation `prod` Bicep/CI fixture (`npm test`: `94/94` passing in `1.19 s`): `verifyEnvelope` alone scored `85/100` (`passed: true`, `0/5` deployment findings caught); `auditDeploymentBundle` flagged `5/5` policy findings (`score: 17/100`, `passed: false`, `0.099 ms`) while a hardened bundle passed `6/6` controls (`score: 100/100`, `passed: true`, `0.065 ms`).
+Limits: validates exported deployment/pipeline JSON manifests statically rather than querying live cloud control-plane APIs (`az`, `terraform state`).
+
 ---
 
 ## Installation

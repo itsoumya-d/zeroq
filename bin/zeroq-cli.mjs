@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { verifyEnvelope, repairEnvelope, processMedallionStream, compactMedallionBatch } from '../dist/index.mjs';
+import { verifyEnvelope, repairEnvelope, processMedallionStream, compactMedallionBatch, auditDeploymentBundle } from '../dist/index.mjs';
 
 function fail(message, code = 1) {
   process.stderr.write(`Error: ${message}\n`);
@@ -137,9 +137,29 @@ function cmdCompact(filePath, flags) {
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
 }
 
+function cmdPreflight(filePath) {
+  if (!filePath) fail('missing deployment bundle JSON file path');
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) fail(`file not found: ${filePath}`);
+  let bundle;
+  try {
+    bundle = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  } catch (err) {
+    fail(`invalid JSON in ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    const report = auditDeploymentBundle(bundle);
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    process.exit(report.passed ? 0 : 1);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
 const { cmd, target, flags } = parseArgs(process.argv);
 if (cmd === 'verify') cmdVerify(target);
 else if (cmd === 'repair') cmdRepair(target, flags);
 else if (cmd === 'medallion') cmdMedallion(target, flags);
 else if (cmd === 'compact') cmdCompact(target, flags);
-else fail(`unknown command '${cmd || ''}' (expected verify | repair | medallion | compact)`);
+else if (cmd === 'preflight') cmdPreflight(target);
+else fail(`unknown command '${cmd || ''}' (expected verify | repair | medallion | compact | preflight)`);
