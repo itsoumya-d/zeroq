@@ -258,4 +258,48 @@ declare class ModelLineageRegistry {
 }
 declare function evaluateModelSuite(runs: ExperimentRun[], policy: PromotionPolicy): SuiteEvaluationSummary;
 
-export { type BronzeRecord, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type Consumer, DEFAULT_RUBRIC, type DatasetVersionRef, type DriftObservation, type ExperimentMetrics, type ExperimentRun, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedRecord, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, compactMedallionBatch, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyEnvelope };
+type EnvironmentTarget = 'dev' | 'staging' | 'prod' | 'hybrid';
+type IacProvider = 'bicep' | 'terraform' | 'arm' | 'hybrid';
+interface PipelinePolicySpec {
+    ciProvider: string;
+    testsEnabled: boolean;
+    approvalGateRequired: boolean;
+    artifactSigned: boolean;
+}
+interface CloudResourceSpec {
+    name: string;
+    kind: string;
+    tlsMinVersion?: string;
+    publicNetworkAccess?: 'Enabled' | 'Disabled';
+    privateEndpoint?: boolean;
+    managedIdentity?: boolean;
+    secrets?: Record<string, string>;
+}
+interface DeploymentBundleSpec {
+    environment: EnvironmentTarget;
+    iacProvider: IacProvider;
+    pipeline: PipelinePolicySpec;
+    resources: CloudResourceSpec[];
+}
+interface DeploymentControlFinding {
+    controlId: 'resource_inventory_nonempty' | 'tls_min_version' | 'network_boundary_exposure' | 'managed_identity_auth' | 'plaintext_secret_leak' | 'pipeline_delivery_controls';
+    severity: 'critical' | 'high' | 'medium';
+    resource: string;
+    message: string;
+    runbookAction: string;
+}
+interface PlatformPreflightReport {
+    passed: boolean;
+    score: number;
+    environment: EnvironmentTarget;
+    iacProvider: IacProvider;
+    resourcesChecked: number;
+    controlsEvaluated: number;
+    findings: DeploymentControlFinding[];
+    runbookSummary: string[];
+    elapsedMs: number;
+}
+/** Audits an IaC and CI/CD deployment bundle against 6 deterministic cloud platform security controls. */
+declare function auditDeploymentBundle(bundle: DeploymentBundleSpec): PlatformPreflightReport;
+
+export { type BronzeRecord, type CloudResourceSpec, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type Consumer, DEFAULT_RUBRIC, type DatasetVersionRef, type DeploymentBundleSpec, type DeploymentControlFinding, type DriftObservation, type EnvironmentTarget, type ExperimentMetrics, type ExperimentRun, type IacProvider, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PipelinePolicySpec, type PlatformPreflightReport, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedRecord, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, auditDeploymentBundle, compactMedallionBatch, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyEnvelope };

@@ -1293,11 +1293,120 @@ function evaluateModelSuite(runs, policy) {
     suiteDigest: hexDigest(runs.map((r, i) => `${r.runId}:${decisions[i]}`).join("|"))
   };
 }
+
+// src/platform-preflight.ts
+var VALID_ENVS = /* @__PURE__ */ new Set(["dev", "staging", "prod", "hybrid"]);
+var VALID_IAC = /* @__PURE__ */ new Set(["bicep", "terraform", "arm", "hybrid"]);
+var STRICT_ENVS = /* @__PURE__ */ new Set(["prod", "hybrid"]);
+var SECRET_REF_RE = /^(@Microsoft\.KeyVault\(|kv:\/\/|secretsmanager:\/\/|gsm:\/\/|\$\{\{\s*secrets\.)/i;
+var TLS_OK_RE = /^1\.[23]$/;
+function auditDeploymentBundle(bundle) {
+  const t0 = performance.now();
+  if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) {
+    throw new TypeError("DeploymentBundleSpec must be a non-null object");
+  }
+  if (!VALID_ENVS.has(bundle.environment)) {
+    throw new TypeError(`Unsupported environment '${String(bundle.environment)}' (expected dev | staging | prod | hybrid)`);
+  }
+  if (!VALID_IAC.has(bundle.iacProvider)) {
+    throw new TypeError(`Unsupported iacProvider '${String(bundle.iacProvider)}' (expected bicep | terraform | arm | hybrid)`);
+  }
+  if (!bundle.pipeline || typeof bundle.pipeline !== "object") {
+    throw new TypeError("DeploymentBundleSpec requires a pipeline policy object");
+  }
+  if (!Array.isArray(bundle.resources)) {
+    throw new TypeError("DeploymentBundleSpec.resources must be an array");
+  }
+  const findings = [];
+  const totalControls = 6;
+  if (bundle.resources.length === 0) {
+    findings.push({
+      controlId: "resource_inventory_nonempty",
+      severity: "high",
+      resource: "bundle.resources",
+      message: "deployment bundle declares zero cloud/on-prem resources",
+      runbookAction: "Export compiled IaC resources (bicep build / terraform show -json) before running preflight."
+    });
+  }
+  for (const res of bundle.resources) {
+    if (!res || typeof res !== "object" || typeof res.name !== "string" || !res.name.trim()) {
+      throw new TypeError("Each resource entry must be an object with a non-empty string name");
+    }
+    const tls = res.tlsMinVersion ?? "";
+    if (!TLS_OK_RE.test(tls)) {
+      findings.push({
+        controlId: "tls_min_version",
+        severity: "high",
+        resource: res.name,
+        message: `TLS minimum version '${tls || "unset"}' is below 1.2`,
+        runbookAction: `Set minTlsVersion to '1.2' or '1.3' on '${res.name}' in IaC templates.`
+      });
+    }
+    if (STRICT_ENVS.has(bundle.environment) && res.publicNetworkAccess === "Enabled" && !res.privateEndpoint) {
+      findings.push({
+        controlId: "network_boundary_exposure",
+        severity: "critical",
+        resource: res.name,
+        message: `${bundle.environment} resource '${res.name}' exposes publicNetworkAccess without a private endpoint`,
+        runbookAction: `Disable publicNetworkAccess and attach Private Link / VNet integration for '${res.name}'.`
+      });
+    }
+    if (bundle.environment !== "dev" && res.managedIdentity !== true) {
+      findings.push({
+        controlId: "managed_identity_auth",
+        severity: "high",
+        resource: res.name,
+        message: `resource '${res.name}' lacks system/user-assigned Managed Identity in ${bundle.environment}`,
+        runbookAction: `Enable identity.type='SystemAssigned' and assign least-privilege RBAC roles to '${res.name}'.`
+      });
+    }
+    if (res.secrets && typeof res.secrets === "object") {
+      for (const [k, v] of Object.entries(res.secrets)) {
+        if (typeof v === "string" && v.trim() !== "" && !SECRET_REF_RE.test(v.trim())) {
+          findings.push({
+            controlId: "plaintext_secret_leak",
+            severity: "critical",
+            resource: `${res.name}.${k}`,
+            message: `secret parameter '${k}' on '${res.name}' holds a literal value instead of a vault reference`,
+            runbookAction: `Move '${k}' to Key Vault / secret manager and reference via @Microsoft.KeyVault(...) or secrets.*`
+          });
+        }
+      }
+    }
+  }
+  const p = bundle.pipeline;
+  const needProdGates = STRICT_ENVS.has(bundle.environment);
+  if (!p.testsEnabled || needProdGates && (!p.approvalGateRequired || !p.artifactSigned)) {
+    findings.push({
+      controlId: "pipeline_delivery_controls",
+      severity: "high",
+      resource: `pipeline:${p.ciProvider || "unknown"}`,
+      message: `${bundle.environment} pipeline missing required tests, approval gate, or signed artifact control`,
+      runbookAction: "Enable automated CI tests, manual environment approval gate, and signed artifact provenance in workflow."
+    });
+  }
+  const failedControls = new Set(findings.map((f) => f.controlId));
+  const score = Math.max(0, Math.round((totalControls - failedControls.size) / totalControls * 100));
+  const runbookSummary = Array.from(new Set(findings.map((f) => f.runbookAction)));
+  const elapsedMs = Number((performance.now() - t0).toFixed(3));
+  return {
+    passed: findings.length === 0,
+    score,
+    environment: bundle.environment,
+    iacProvider: bundle.iacProvider,
+    resourcesChecked: bundle.resources.length,
+    controlsEvaluated: totalControls,
+    findings,
+    runbookSummary,
+    elapsedMs
+  };
+}
 export {
   DEFAULT_RUBRIC,
   MlopsRegistryError,
   ModelLineageRegistry,
   ZeroQ,
+  auditDeploymentBundle,
   compactMedallionBatch,
   evaluateModelSuite,
   processMedallionStream,

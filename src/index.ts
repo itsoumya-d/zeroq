@@ -9,3 +9,4 @@ export * from './verify-repair';
 export * from './lakehouse-medallion';
 export * from './partition-compactor';
 export * from './mlops-registry';
+export * from './platform-preflight';
