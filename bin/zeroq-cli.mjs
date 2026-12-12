@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { verifyEnvelope, repairEnvelope, processMedallionStream, compactMedallionBatch, auditDeploymentBundle } from '../dist/index.mjs';
+import { verifyEnvelope, repairEnvelope, processMedallionStream, compactMedallionBatch, auditDeploymentBundle, verifyControlledRelease } from '../dist/index.mjs';
 
 function fail(message, code = 1) {
   process.stderr.write(`Error: ${message}\n`);
@@ -156,10 +156,34 @@ function cmdPreflight(filePath) {
   }
 }
 
+async function cmdReleaseCheck(filePath) {
+  if (!filePath) fail('missing release manifest JSON file path');
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) fail(`file not found: ${filePath}`);
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  } catch (err) {
+    fail(`invalid JSON in ${filePath}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const probes = {};
+  for (const [id, res] of Object.entries(manifest.staticResults || {})) {
+    probes[id] = () => res;
+  }
+  try {
+    const report = await verifyControlledRelease(manifest, probes);
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    process.exit(report.passed ? 0 : 1);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
 const { cmd, target, flags } = parseArgs(process.argv);
 if (cmd === 'verify') cmdVerify(target);
 else if (cmd === 'repair') cmdRepair(target, flags);
 else if (cmd === 'medallion') cmdMedallion(target, flags);
 else if (cmd === 'compact') cmdCompact(target, flags);
 else if (cmd === 'preflight') cmdPreflight(target);
-else fail(`unknown command '${cmd || ''}' (expected verify | repair | medallion | compact | preflight)`);
+else if (cmd === 'release-check') await cmdReleaseCheck(target);
+else fail(`unknown command '${cmd || ''}' (expected verify | repair | medallion | compact | preflight | release-check)`);

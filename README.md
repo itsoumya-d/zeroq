@@ -93,6 +93,27 @@ const report = auditDeploymentBundle({
 Measured before -> after on a 5-violation `prod` Bicep/CI fixture (`npm test`: `94/94` passing in `1.19 s`): `verifyEnvelope` alone scored `85/100` (`passed: true`, `0/5` deployment findings caught); `auditDeploymentBundle` flagged `5/5` policy findings (`score: 17/100`, `passed: false`, `0.099 ms`) while a hardened bundle passed `6/6` controls (`score: 100/100`, `passed: true`, `0.065 ms`).
 Limits: validates exported deployment/pipeline JSON manifests statically rather than querying live cloud control-plane APIs (`az`, `terraform state`).
 
+### Controlled Release & Stack Diagnostics
+
+`verifyControlledRelease` (and `node bin/zeroq-cli.mjs release-check <manifest.json>`) runs deterministic Plan-Build-Run diagnostics across `os`, `network`, `database`, `security`, and `app` layers with per-step timeout isolation, latency budget enforcement (`maxLatencyMs`), `stepsIn === stepsPassed + stepsFailed` accounting, rollback recommendation, and CI exit codes (`0` pass, `1` fail).
+
+```bash
+node bin/zeroq-cli.mjs release-check release.json
+```
+
+```typescript
+import { verifyControlledRelease } from './dist/index.mjs';
+
+const report = await verifyControlledRelease(manifest, {
+  'os-sysctl': async () => ({ ok: true, latencyMs: 4 }),
+  'db-wal': async () => ({ ok: true, latencyMs: 12 }),
+});
+// report.passed === true, report.stepsIn === report.stepsPassed + report.stepsFailed
+```
+
+Measured before -> after (`node --test tests/controlled-release.test.mjs`): `0 / 7` tests passing before (`ControlledReleaseError` / `verifyControlledRelease` absent, `110.8 ms`) -> `7 / 7` tests passing after in `181.6 ms` (`npm test`: `101 / 101` passing in `1518.4 ms`).
+Not covered yet: executes injected TypeScript probes or `staticResults` fixtures rather than opening live SSH/Ansible/Kubernetes sessions directly.
+
 ---
 
 ## Installation
