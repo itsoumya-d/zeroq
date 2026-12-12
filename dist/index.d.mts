@@ -302,4 +302,52 @@ interface PlatformPreflightReport {
 /** Audits an IaC and CI/CD deployment bundle against 6 deterministic cloud platform security controls. */
 declare function auditDeploymentBundle(bundle: DeploymentBundleSpec): PlatformPreflightReport;
 
-export { type BronzeRecord, type CloudResourceSpec, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type Consumer, DEFAULT_RUBRIC, type DatasetVersionRef, type DeploymentBundleSpec, type DeploymentControlFinding, type DriftObservation, type EnvironmentTarget, type ExperimentMetrics, type ExperimentRun, type IacProvider, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PipelinePolicySpec, type PlatformPreflightReport, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedRecord, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, auditDeploymentBundle, compactMedallionBatch, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyEnvelope };
+/** Supported infrastructure and service stack layers for Plan-Build-Run release verification. */
+type StackLayer = 'os' | 'network' | 'database' | 'security' | 'app';
+interface ReleaseStepSpec {
+    id: string;
+    layer: StackLayer;
+    name: string;
+    maxLatencyMs: number;
+}
+interface ProbeOutcome {
+    ok: boolean;
+    latencyMs?: number;
+    detail?: string;
+}
+type ReleaseProbeFn = () => ProbeOutcome | Promise<ProbeOutcome>;
+interface ControlledReleaseSpec {
+    releaseId: string;
+    timeoutMs?: number;
+    steps: ReleaseStepSpec[];
+}
+interface StepDiagnosticResult {
+    id: string;
+    layer: StackLayer;
+    name: string;
+    status: 'passed' | 'failed';
+    latencyMs: number;
+    reason: string;
+}
+interface ControlledReleaseReport {
+    releaseId: string;
+    passed: boolean;
+    rollbackRecommended: boolean;
+    stepsIn: number;
+    stepsPassed: number;
+    stepsFailed: number;
+    conservationOk: boolean;
+    elapsedMs: number;
+    results: StepDiagnosticResult[];
+}
+/** Raised when a release manifest or step contract is empty or malformed. */
+declare class ControlledReleaseError extends Error {
+    constructor(message: string);
+}
+/**
+ * Execute Plan-Build-Run diagnostics across OS, network, database, security, and app layers.
+ * Isolates dependency errors and probe timeouts so all layers report in a single pass.
+ */
+declare function verifyControlledRelease(spec: ControlledReleaseSpec, probes?: Record<string, ReleaseProbeFn>): Promise<ControlledReleaseReport>;
+
+export { type BronzeRecord, type CloudResourceSpec, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type Consumer, ControlledReleaseError, type ControlledReleaseReport, type ControlledReleaseSpec, DEFAULT_RUBRIC, type DatasetVersionRef, type DeploymentBundleSpec, type DeploymentControlFinding, type DriftObservation, type EnvironmentTarget, type ExperimentMetrics, type ExperimentRun, type IacProvider, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PipelinePolicySpec, type PlatformPreflightReport, type ProbeOutcome, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedRecord, type ReleaseProbeFn, type ReleaseStepSpec, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type StackLayer, type StepDiagnosticResult, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, auditDeploymentBundle, compactMedallionBatch, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyControlledRelease, verifyEnvelope };
