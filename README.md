@@ -65,6 +65,12 @@ ZeroQ pairs with [`surface-karya`](https://github.com/itsoumya-d/surface-karya) 
 Measured before -> after on a 5-event fixture: `2` manual CLI commands across separate checkouts -> `1` command in `154.83 ms` (`rowsIn=5 -> rowsOut=3, rowsRejected=2`, rubric score `100/100`, `passed=true`; limit: requires a local `surface-karya` checkout and keeps checkpoints in memory).
 Run against a sibling `surface-karya` checkout: `SURFACE_KARYA_DIR=../surface-karya node integrations/surface-karya/example.mjs`
 
+### Integration with CertiFlow AI
+
+ZeroQ pairs with [`certiflow-ai`](https://github.com/itsoumya-d/certiflow-ai) so `compactFileAndVerifyCompliance` compacts raw event streams (`rowsIn === rowsOut + rowsRejected`) and verifies lineage conservation controls through CertiFlow AI's public `POST /api/verify` API without copying code.
+Measured before -> after on a 6-event fixture: `hasCertiFlowAdapter: false` -> `rowsIn=6, rowsOut=4, rowsRejected=2, duplicatesDropped=1, conservationOk=true, status="pass"` in `39.03 ms` (`108/108` tests passing; limit: requires a running `certiflow-ai` server at `CERTIFLOW_AI_URL` and keeps compaction checkpoints in memory).
+Run against a running `certiflow-ai` instance: `CERTIFLOW_AI_URL=http://127.0.0.1:3000 node integrations/certiflow-ai/example.mjs --fixture integrations/certiflow-ai/fixtures/events.json`
+
 ### Multi-Source Partition Compaction & Schema Contracts
 
 `compactMedallionBatch` (and `node bin/zeroq-cli.mjs compact <events.json> --key <field>`) deduplicates replayed message IDs, enforces `maxLateMs` watermarks and `numericBounds` contracts, and partitions Silver records by `daily` or `hourly` bucket with strict conservation (`rowsIn === rowsOut + rowsRejected`).

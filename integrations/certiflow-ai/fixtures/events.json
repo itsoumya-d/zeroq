@@ -1,0 +1,50 @@
+[
+  {
+    "id": "evt-001",
+    "topic": "ingest.trades",
+    "timestamp": 1732924800000,
+    "seq": 1,
+    "retryCount": 0,
+    "payload": { "trade_id": "tr-101", "amount_minor": 12500, "source": "vendor_a" }
+  },
+  {
+    "id": "evt-001",
+    "topic": "ingest.trades",
+    "timestamp": 1732924800000,
+    "seq": 1,
+    "retryCount": 1,
+    "payload": { "trade_id": "tr-101", "amount_minor": 12500, "source": "vendor_a" }
+  },
+  {
+    "id": "evt-002",
+    "topic": "ingest.trades",
+    "timestamp": 1732932000000,
+    "seq": 2,
+    "retryCount": 0,
+    "payload": { "trade_id": "tr-102", "amount_minor": 8000, "source": "vendor_b" }
+  },
+  {
+    "id": "evt-003",
+    "topic": "ingest.trades",
+    "timestamp": 1733011200000,
+    "seq": 3,
+    "retryCount": 0,
+    "payload": { "trade_id": "tr-103", "amount_minor": 4500, "source": "internal_sql" }
+  },
+  {
+    "id": "evt-004",
+    "topic": "ingest.trades",
+    "timestamp": 1733014800000,
+    "seq": 4,
+    "retryCount": 0,
+    "payload": { "trade_id": "tr-104", "amount_minor": 6000, "source": "internal_sql" }
+  },
+  {
+    "id": "evt-bad-005",
+    "topic": "ingest.trades",
+    "timestamp": 1733018400000,
+    "seq": 5,
+    "retryCount": 0,
+    "payload": { "amount_minor": 1200, "source": "vendor_a" }
+  }
+]
