@@ -11,3 +11,4 @@ export * from './partition-compactor';
 export * from './mlops-registry';
 export * from './platform-preflight';
 export * from './controlled-release';
+export * from './ai-eval-comparator';
