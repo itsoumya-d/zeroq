@@ -531,6 +531,27 @@ console.log(reg.evaluateDriftAndTrigger('churn-scorer', { psiScore: 0.31, observ
 
 ---
 
+## AI Architecture Differentiator & Eval Comparator
+
+Evaluates competing AI architectures (RAG, fine-tuned, agentic, hybrid) across quality, p95 latency, cost per 1k requests, and governance checks under strict SLA thresholds (`4/12` naive quality-only accuracy improved to `12/12` governed selection).
+
+```ts
+import { compareAiArchitectures } from 'zeroq';
+
+const report = compareAiArchitectures(
+  'unified-ai',
+  [{ caseId: 'c1', architecture: 'agentic', qualityScore: 0.92, p95LatencyMs: 180, costPer1kUsd: 1.1, governancePassed: true }],
+  'legacy-stack',
+  [{ caseId: 'c1', architecture: 'rag', qualityScore: 0.78, p95LatencyMs: 360, costPer1kUsd: 2.9, governancePassed: true }],
+  { minQualityScore: 0.85, maxP95LatencyMs: 300, maxCostPer1kUsd: 2.5, requireGovernancePass: true },
+);
+```
+
+### Operational Boundaries
+- Deterministic offline evaluator operating on caller-supplied eval arrays with automatic secret redaction in `sanitizedNotes`; does not execute live LLM API calls during comparison.
+
+---
+
 ## Use it from an agent
 
 Run ZeroQ envelope verification, repair previews, and medallion transforms directly from Claude Code, Codex, or Cursor using [skills/zeroq/SKILL.md](skills/zeroq/SKILL.md):
