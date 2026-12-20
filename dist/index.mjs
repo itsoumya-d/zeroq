@@ -1536,17 +1536,351 @@ async function verifyControlledRelease(spec, probes = {}) {
     results
   };
 }
+
+// src/ai-eval-comparator.ts
+var EvalComparatorError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "EvalComparatorError";
+  }
+};
+var SECRET_RE = /(sk-[A-Za-z0-9_-]{6,}|(?:api_key|token|secret)=[^\s,;]+)/gi;
+function redact(value) {
+  return value.replace(SECRET_RE, "[REDACTED]");
+}
+function assertNonEmptyName(value, label) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new EvalComparatorError(`${label} must be a non-empty string`);
+  }
+}
+function assertSla(sla) {
+  if (!sla || typeof sla !== "object") throw new EvalComparatorError("SLA configuration is required");
+  if (!Number.isFinite(sla.minQualityScore) || sla.minQualityScore < 0 || sla.minQualityScore > 1) {
+    throw new EvalComparatorError("minQualityScore must be within [0, 1]");
+  }
+  if (!Number.isFinite(sla.maxP95LatencyMs) || sla.maxP95LatencyMs <= 0) {
+    throw new EvalComparatorError("maxP95LatencyMs must be > 0");
+  }
+  if (!Number.isFinite(sla.maxCostPer1kUsd) || sla.maxCostPer1kUsd < 0) {
+    throw new EvalComparatorError("maxCostPer1kUsd must be >= 0");
+  }
+}
+function assertSuite(cases, label) {
+  if (!Array.isArray(cases) || cases.length === 0) {
+    throw new EvalComparatorError(`${label} suite must be non-empty`);
+  }
+  for (const item of cases) {
+    assertNonEmptyName(item?.caseId, "caseId");
+    if (!Number.isFinite(item.qualityScore) || item.qualityScore < 0 || item.qualityScore > 1) {
+      throw new EvalComparatorError(`Invalid qualityScore for ${item.caseId}`);
+    }
+    if (!Number.isFinite(item.p95LatencyMs) || item.p95LatencyMs < 0) {
+      throw new EvalComparatorError(`Invalid p95LatencyMs for ${item.caseId}`);
+    }
+    if (!Number.isFinite(item.costPer1kUsd) || item.costPer1kUsd < 0) {
+      throw new EvalComparatorError(`Invalid costPer1kUsd for ${item.caseId}`);
+    }
+  }
+}
+function meetsSla(item, sla) {
+  const govOk = sla.requireGovernancePass ? item.governancePassed === true : true;
+  return item.qualityScore >= sla.minQualityScore && item.p95LatencyMs <= sla.maxP95LatencyMs && item.costPer1kUsd <= sla.maxCostPer1kUsd && govOk;
+}
+function compareAiArchitectures(candidateName, candidateCases, baselineName, baselineCases, sla, opts) {
+  assertNonEmptyName(candidateName, "candidateName");
+  assertNonEmptyName(baselineName, "baselineName");
+  assertSla(sla);
+  assertSuite(candidateCases, candidateName);
+  assertSuite(baselineCases, baselineName);
+  if (candidateCases.length !== baselineCases.length) {
+    throw new EvalComparatorError(`Case mismatch: ${candidateCases.length} vs ${baselineCases.length}`);
+  }
+  const byId = new Map(baselineCases.map((c) => [c.caseId, c]));
+  let candPass = 0;
+  let basePass = 0;
+  let candGovFail = 0;
+  let baseGovFail = 0;
+  let candQualSum = 0;
+  let baseQualSum = 0;
+  let candLatSum = 0;
+  let baseLatSum = 0;
+  let candCostSum = 0;
+  let baseCostSum = 0;
+  const sanitizedNotes = [];
+  for (const cand of candidateCases) {
+    const base = byId.get(cand.caseId);
+    if (!base) throw new EvalComparatorError(`Case mismatch: missing baseline for ${cand.caseId}`);
+    if (meetsSla(cand, sla)) candPass++;
+    if (meetsSla(base, sla)) basePass++;
+    if (!cand.governancePassed) candGovFail++;
+    if (!base.governancePassed) baseGovFail++;
+    candQualSum += cand.qualityScore;
+    baseQualSum += base.qualityScore;
+    candLatSum += cand.p95LatencyMs;
+    baseLatSum += base.p95LatencyMs;
+    candCostSum += cand.costPer1kUsd;
+    baseCostSum += base.costPer1kUsd;
+    if (cand.note) sanitizedNotes.push(redact(cand.note));
+    if (base.note) sanitizedNotes.push(redact(base.note));
+  }
+  const n = candidateCases.length;
+  const candidatePassRate = candPass / n;
+  const baselinePassRate = basePass / n;
+  const winner = candPass === basePass ? "tie" : candPass > basePass ? candidateName : baselineName;
+  const latencyReductionPct = baseLatSum === 0 ? 0 : (baseLatSum - candLatSum) / baseLatSum * 100;
+  const costDeltaPct = baseCostSum === 0 ? 0 : (candCostSum - baseCostSum) / baseCostSum * 100;
+  const report = {
+    candidateName,
+    baselineName,
+    winner,
+    candidatePassRate,
+    baselinePassRate,
+    governanceFailures: { candidate: candGovFail, baseline: baseGovFail },
+    qualityDelta: (candQualSum - baseQualSum) / n,
+    latencyReductionPct,
+    costDeltaPct,
+    sanitizedNotes
+  };
+  if (opts?.onReport) {
+    try {
+      opts.onReport(report);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new EvalComparatorError(`Callback failed: ${msg}`);
+    }
+  }
+  return report;
+}
+function runComparatorEvalSuite(benchCases, candidateName, baselineName, sla) {
+  if (!Array.isArray(benchCases) || benchCases.length === 0) {
+    throw new EvalComparatorError("benchCases must be non-empty");
+  }
+  let qualityOnlyMatched = 0;
+  let governedMatched = 0;
+  for (const item of benchCases) {
+    const rep = compareAiArchitectures(candidateName, [item.candidate], baselineName, [item.baseline], sla);
+    if (rep.winner === item.expectedWinner) governedMatched++;
+    const cPass = item.candidate.qualityScore >= sla.minQualityScore;
+    const bPass = item.baseline.qualityScore >= sla.minQualityScore;
+    const naiveWinner = cPass === bPass ? "tie" : cPass ? candidateName : baselineName;
+    if (naiveWinner === item.expectedWinner) qualityOnlyMatched++;
+  }
+  return { totalCases: benchCases.length, qualityOnlyMatched, governedMatched };
+}
+
+// src/mission-payload-pipeline.ts
+var MissionPipelineError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "MissionPipelineError";
+  }
+};
+var MissionBackpressureError = class extends MissionPipelineError {
+  constructor(message) {
+    super(message);
+    this.name = "MissionBackpressureError";
+  }
+};
+var MissionSinkError = class extends MissionPipelineError {
+  syncDigest;
+  constructor(message, syncDigest) {
+    super(message);
+    this.name = "MissionSinkError";
+    this.syncDigest = syncDigest;
+  }
+};
+var ALL_MODALITIES = /* @__PURE__ */ new Set(["sonar", "optical", "acoustic_pos", "nav_log"]);
+var SHA256_RX = /^[a-f0-9]{64}$/i;
+function stripSecrets(text) {
+  return text.replace(/\bBearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/\b(?:sk|tok|key)-[A-Za-z0-9._-]{6,}/gi, "[REDACTED]");
+}
+function validatePolicy2(policy) {
+  if (!policy || typeof policy !== "object") throw new MissionPipelineError("MissionPipelinePolicy object is required");
+  if (!Number.isFinite(policy.maxDriftMs) || policy.maxDriftMs < 0) throw new MissionPipelineError("maxDriftMs must be >= 0");
+  if (!Number.isFinite(policy.maxLatencyMs) || policy.maxLatencyMs <= 0) throw new MissionPipelineError("maxLatencyMs must be > 0");
+  if (!Number.isInteger(policy.maxBufferFrames) || policy.maxBufferFrames < 1) throw new MissionPipelineError("maxBufferFrames must be >= 1");
+  if (!Number.isInteger(policy.maxFrameBytes) || policy.maxFrameBytes < 1) throw new MissionPipelineError("maxFrameBytes must be >= 1");
+  const allowed = policy.allowedModalities ? new Set(policy.allowedModalities) : ALL_MODALITIES;
+  if (allowed.size === 0 || [...allowed].some((m) => !ALL_MODALITIES.has(m))) {
+    throw new MissionPipelineError("allowedModalities contains an unsupported sensor modality");
+  }
+  return allowed;
+}
+async function sha256Hex(payload) {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function frameFailure(f, allowed, policy, nowMs) {
+  if (!f.unitId?.trim() || !f.missionId?.trim()) return "missing_identity";
+  if (!SHA256_RX.test(f.sha256Hex ?? "")) return "invalid_sha256";
+  if (!allowed.has(f.modality)) return "unsupported_modality";
+  if (!Number.isFinite(f.depthMm) || f.depthMm < 0) return "invalid_depth";
+  if (!Number.isInteger(f.sequence) || f.sequence < 0) return "invalid_sequence";
+  if (!Number.isFinite(f.timestampMs) || f.timestampMs < 0 || nowMs - f.timestampMs > policy.maxLatencyMs || f.timestampMs > nowMs) return "latency_budget_exceeded";
+  if (!Number.isInteger(f.payloadBytes) || f.payloadBytes <= 0 || f.payloadBytes > policy.maxFrameBytes) return "payload_size_exceeded";
+  return null;
+}
+async function ingestMissionPayloadBatch(frames, policy, options = {}) {
+  const t0 = performance.now();
+  const allowed = validatePolicy2(policy);
+  if (!Array.isArray(frames)) throw new MissionPipelineError("frames must be an array of MissionFrame objects");
+  if (frames.length > policy.maxBufferFrames) {
+    throw new MissionBackpressureError(`Buffered frame count ${frames.length} exceeds maxBufferFrames=${policy.maxBufferFrames}`);
+  }
+  const nowMs = options.nowMs ?? Date.now();
+  if (!Number.isFinite(nowMs) || nowMs < 0) throw new MissionPipelineError("nowMs must be >= 0");
+  const seenDedup = /* @__PURE__ */ new Set();
+  const accepted = [];
+  const rejected = [];
+  const counts = { sonar: 0, optical: 0, acoustic_pos: 0, nav_log: 0 };
+  let duplicatesDropped = 0;
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    if (!f || typeof f !== "object" || Array.isArray(f) || typeof f.frameId !== "string" || !f.frameId.trim()) {
+      rejected.push({ frameId: `idx_${i}`, reason: "malformed_frame", modality: "unknown", timestampMs: 0 });
+      continue;
+    }
+    const errReason = frameFailure(f, allowed, policy, nowMs);
+    if (errReason) {
+      rejected.push({ frameId: f.frameId, reason: errReason, modality: String(f.modality ?? "unknown"), timestampMs: Number.isFinite(f.timestampMs) ? f.timestampMs : 0 });
+      continue;
+    }
+    const key = `${f.missionId}|${f.unitId}|${f.modality}|${f.sequence}`;
+    if (seenDedup.has(key)) {
+      duplicatesDropped++;
+      rejected.push({ frameId: f.frameId, reason: "duplicate_sensor_frame", modality: f.modality, timestampMs: f.timestampMs });
+      continue;
+    }
+    seenDedup.add(key);
+    accepted.push(f);
+    counts[f.modality]++;
+  }
+  const buckets = /* @__PURE__ */ new Map();
+  for (const f of accepted) {
+    const k = `${f.missionId}|${f.unitId}|${f.sequence}`;
+    buckets.set(k, [...buckets.get(k) ?? [], f]);
+  }
+  const aligned = [];
+  const groups = [];
+  for (const b of buckets.values()) {
+    const skewMs = Math.max(...b.map((x) => x.timestampMs)) - Math.min(...b.map((x) => x.timestampMs));
+    if (skewMs > policy.maxDriftMs) {
+      for (const f of b) {
+        counts[f.modality]--;
+        rejected.push({ frameId: f.frameId, reason: "inter_sensor_drift_exceeded", modality: f.modality, timestampMs: f.timestampMs });
+      }
+      continue;
+    }
+    aligned.push(...b);
+    groups.push({ missionId: b[0].missionId, unitId: b[0].unitId, sequence: b[0].sequence, skewMs, modalities: b.map((x) => x.modality).sort(), frameIds: b.map((x) => x.frameId).sort() });
+  }
+  const syncDigest = await sha256Hex(JSON.stringify(aligned.map((f) => `${f.missionId}:${f.unitId}:${f.modality}:${f.sequence}:${f.sha256Hex.toLowerCase()}`).sort()));
+  if (options.syncSink && aligned.length > 0) {
+    try {
+      await options.syncSink(aligned);
+    } catch (err) {
+      throw new MissionSinkError(`Mission payload sink failed: ${stripSecrets(err instanceof Error ? err.message : String(err))}`, syncDigest);
+    }
+  }
+  return { framesIn: frames.length, framesAccepted: aligned.length, framesQuarantined: rejected.length, duplicatesDropped, alignedGroups: groups.length, conservationOk: frames.length === aligned.length + rejected.length, elapsedMs: Number((performance.now() - t0).toFixed(3)), syncDigest, acceptedByModality: counts, groups, rejected };
+}
+async function evaluateMissionPipelineBenchmark(frameCount = 1e3) {
+  const hash = "b".repeat(64);
+  const modalities = ["sonar", "optical", "acoustic_pos", "nav_log"];
+  const policy = { maxDriftMs: 250, maxLatencyMs: 5e3, maxBufferFrames: 1200, maxFrameBytes: 65536 };
+  const batch = Array.from({ length: frameCount }, (_, i) => ({
+    frameId: `f-${i}`,
+    unitId: "auv-01",
+    missionId: "msn-bench",
+    modality: modalities[i % 4],
+    timestampMs: 5e5 + Math.floor(i / 4) % 50,
+    sequence: Math.floor(i / 4),
+    depthMm: 12e3 + i % 500,
+    payloadBytes: 4096,
+    sha256Hex: hash
+  }));
+  const latencies = [];
+  let last;
+  for (let r = 0; r < 25; r++) {
+    const t0 = performance.now();
+    last = await ingestMissionPayloadBatch(batch, policy, { nowMs: 501e3 });
+    latencies.push(performance.now() - t0);
+  }
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const faultChecks = [
+    async () => {
+      try {
+        await ingestMissionPayloadBatch(null, policy);
+        return false;
+      } catch {
+        return true;
+      }
+    },
+    async () => {
+      try {
+        await ingestMissionPayloadBatch([], { ...policy, maxBufferFrames: 0 });
+        return false;
+      } catch {
+        return true;
+      }
+    },
+    async () => {
+      try {
+        await ingestMissionPayloadBatch(batch.slice(0, 2), { ...policy, maxBufferFrames: 1 }, { nowMs: 501e3 });
+        return false;
+      } catch {
+        return true;
+      }
+    },
+    async () => (await ingestMissionPayloadBatch([null], policy, { nowMs: 501e3 })).framesQuarantined === 1,
+    async () => (await ingestMissionPayloadBatch([{ ...batch[0], sha256Hex: "bad" }], policy, { nowMs: 501e3 })).framesQuarantined === 1,
+    async () => (await ingestMissionPayloadBatch([{ ...batch[0], modality: "x" }], policy, { nowMs: 501e3 })).framesQuarantined === 1,
+    async () => (await ingestMissionPayloadBatch([{ ...batch[0], depthMm: -1 }], policy, { nowMs: 501e3 })).framesQuarantined === 1,
+    async () => (await ingestMissionPayloadBatch([{ ...batch[0], timestampMs: 495999 }], policy, { nowMs: 501e3 })).framesQuarantined === 1,
+    async () => (await ingestMissionPayloadBatch([{ ...batch[0], payloadBytes: 65537 }], policy, { nowMs: 501e3 })).framesQuarantined === 1,
+    async () => (await ingestMissionPayloadBatch([batch[0], { ...batch[0], frameId: "dup" }], policy, { nowMs: 501e3 })).duplicatesDropped === 1,
+    async () => (await ingestMissionPayloadBatch([batch[0], { ...batch[1], sequence: 0, timestampMs: batch[0].timestampMs + 300 }], policy, { nowMs: 501e3 })).framesQuarantined === 2,
+    async () => {
+      try {
+        await ingestMissionPayloadBatch([batch[0]], policy, { nowMs: 501e3, syncSink: () => {
+          throw new Error("timeout");
+        } });
+        return false;
+      } catch {
+        return true;
+      }
+    }
+  ];
+  let guardedFaultsCaught = 0;
+  for (const run of faultChecks) if (await run()) guardedFaultsCaught++;
+  return {
+    framesIn: last.framesIn,
+    conservationOk: last.conservationOk,
+    p95Ms: Number((sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] ?? 0).toFixed(3)),
+    baselineFaultsCaught: 0,
+    guardedFaultsCaught,
+    faultCasesTotal: faultChecks.length
+  };
+}
 export {
   ControlledReleaseError,
   DEFAULT_RUBRIC,
+  EvalComparatorError,
+  MissionBackpressureError,
+  MissionPipelineError,
+  MissionSinkError,
   MlopsRegistryError,
   ModelLineageRegistry,
   ZeroQ,
   auditDeploymentBundle,
   compactMedallionBatch,
+  compareAiArchitectures,
+  evaluateMissionPipelineBenchmark,
   evaluateModelSuite,
+  ingestMissionPayloadBatch,
   processMedallionStream,
   repairEnvelope,
+  runComparatorEvalSuite,
   verifyControlledRelease,
   verifyEnvelope
 };

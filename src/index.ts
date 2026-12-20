@@ -12,3 +12,4 @@ export * from './mlops-registry';
 export * from './platform-preflight';
 export * from './controlled-release';
 export * from './ai-eval-comparator';
+export * from './mission-payload-pipeline';
