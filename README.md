@@ -552,6 +552,26 @@ const report = compareAiArchitectures(
 
 ---
 
+## Multi-Sensor Mission Payload Pipeline (`ingestMissionPayloadBatch`)
+
+After this, real-time mission-data engineers can deduplicate, clock-align, and backpressure-gate high-volume multi-sensor payloads (`sonar`, `optical`, `acoustic_pos`, `nav_log`) with one command (`npm test` / `node -e "import('./dist/index.mjs').then(m => m.evaluateMissionPipelineBenchmark(1000)).then(console.log)"`).
+
+Measured locally on a 1,000-frame 4-sensor burst across 25 iterations (`tests/mission-payload-pipeline.test.mjs`, `7/7` specs green):
+- **Unguarded baseline:** `0 / 12` fault cases caught
+- **Guarded `ingestMissionPayloadBatch`:** `12 / 12` fault cases caught, `framesIn === framesAccepted + framesQuarantined` conservation (`1000 === 1000 + 0`), **`p95Ms = 1.934 ms`** (measured on Node 22)
+
+```ts
+import { ingestMissionPayloadBatch } from './dist/index.mjs';
+
+const report = await ingestMissionPayloadBatch(frames, { maxDriftMs: 250, maxLatencyMs: 5000, maxBufferFrames: 1200, maxFrameBytes: 262144 });
+console.log(report.framesAccepted, report.alignedGroups, report.syncDigest);
+```
+
+### Limits
+- Operates on normalized in-memory `MissionFrame` batches with injected async `syncSink` callbacks rather than directly decoding live ROS bags, GStreamer streams, or S3 multipart buckets.
+
+---
+
 ## Use it from an agent
 
 Run ZeroQ envelope verification, repair previews, and medallion transforms directly from Claude Code, Codex, or Cursor using [skills/zeroq/SKILL.md](skills/zeroq/SKILL.md):

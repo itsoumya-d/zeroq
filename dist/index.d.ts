@@ -350,4 +350,130 @@ declare class ControlledReleaseError extends Error {
  */
 declare function verifyControlledRelease(spec: ControlledReleaseSpec, probes?: Record<string, ReleaseProbeFn>): Promise<ControlledReleaseReport>;
 
-export { type BronzeRecord, type CloudResourceSpec, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type Consumer, ControlledReleaseError, type ControlledReleaseReport, type ControlledReleaseSpec, DEFAULT_RUBRIC, type DatasetVersionRef, type DeploymentBundleSpec, type DeploymentControlFinding, type DriftObservation, type EnvironmentTarget, type ExperimentMetrics, type ExperimentRun, type IacProvider, type MedallionBatchResult, type MedallionStreamOptions, type Message, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PipelinePolicySpec, type PlatformPreflightReport, type ProbeOutcome, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedRecord, type ReleaseProbeFn, type ReleaseStepSpec, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type StackLayer, type StepDiagnosticResult, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, auditDeploymentBundle, compactMedallionBatch, evaluateModelSuite, processMedallionStream, repairEnvelope, verifyControlledRelease, verifyEnvelope };
+type AiArchitectureKind = 'rag' | 'finetuned' | 'agentic' | 'hybrid';
+interface EvalCaseMetrics {
+    caseId: string;
+    architecture: AiArchitectureKind;
+    qualityScore: number;
+    p95LatencyMs: number;
+    costPer1kUsd: number;
+    governancePassed: boolean;
+    note?: string;
+}
+interface ArchitectureSla {
+    minQualityScore: number;
+    maxP95LatencyMs: number;
+    maxCostPer1kUsd: number;
+    requireGovernancePass: boolean;
+}
+interface ComparatorOptions {
+    onReport?: (report: ComparisonReport) => void;
+}
+interface ComparisonReport {
+    candidateName: string;
+    baselineName: string;
+    winner: string;
+    candidatePassRate: number;
+    baselinePassRate: number;
+    governanceFailures: {
+        candidate: number;
+        baseline: number;
+    };
+    qualityDelta: number;
+    latencyReductionPct: number;
+    costDeltaPct: number;
+    sanitizedNotes: string[];
+}
+interface ComparatorBenchCase {
+    caseId: string;
+    expectedWinner: string;
+    candidate: EvalCaseMetrics;
+    baseline: EvalCaseMetrics;
+}
+interface EvalSuiteSummary {
+    totalCases: number;
+    qualityOnlyMatched: number;
+    governedMatched: number;
+}
+declare class EvalComparatorError extends Error {
+    constructor(message: string);
+}
+/** Compares candidate and baseline AI architecture eval suites under quality, latency, cost, and governance SLAs. */
+declare function compareAiArchitectures(candidateName: string, candidateCases: EvalCaseMetrics[], baselineName: string, baselineCases: EvalCaseMetrics[], sla: ArchitectureSla, opts?: ComparatorOptions): ComparisonReport;
+/** Runs a multi-case architectural benchmark contrasting naive quality-only vs governed SLA comparisons. */
+declare function runComparatorEvalSuite(benchCases: ComparatorBenchCase[], candidateName: string, baselineName: string, sla: ArchitectureSla): EvalSuiteSummary;
+
+type PayloadModality = 'sonar' | 'optical' | 'acoustic_pos' | 'nav_log';
+interface MissionFrame {
+    frameId: string;
+    unitId: string;
+    missionId: string;
+    modality: PayloadModality;
+    timestampMs: number;
+    sequence: number;
+    depthMm: number;
+    payloadBytes: number;
+    sha256Hex: string;
+}
+interface MissionPipelinePolicy {
+    maxDriftMs: number;
+    maxLatencyMs: number;
+    maxBufferFrames: number;
+    maxFrameBytes: number;
+    allowedModalities?: PayloadModality[];
+}
+interface RejectedFrameRecord {
+    frameId: string;
+    reason: string;
+    modality: string;
+    timestampMs: number;
+}
+interface AlignedSensorGroup {
+    missionId: string;
+    unitId: string;
+    sequence: number;
+    skewMs: number;
+    modalities: PayloadModality[];
+    frameIds: string[];
+}
+interface MissionSyncReport {
+    framesIn: number;
+    framesAccepted: number;
+    framesQuarantined: number;
+    duplicatesDropped: number;
+    alignedGroups: number;
+    conservationOk: boolean;
+    elapsedMs: number;
+    syncDigest: string;
+    acceptedByModality: Record<PayloadModality, number>;
+    groups: AlignedSensorGroup[];
+    rejected: RejectedFrameRecord[];
+}
+interface MissionBatchOptions {
+    nowMs?: number;
+    syncSink?: (accepted: MissionFrame[]) => Promise<void> | void;
+}
+interface MissionBenchmarkSummary {
+    framesIn: number;
+    conservationOk: boolean;
+    p95Ms: number;
+    baselineFaultsCaught: number;
+    guardedFaultsCaught: number;
+    faultCasesTotal: number;
+}
+declare class MissionPipelineError extends Error {
+    constructor(message: string);
+}
+declare class MissionBackpressureError extends MissionPipelineError {
+    constructor(message: string);
+}
+declare class MissionSinkError extends MissionPipelineError {
+    readonly syncDigest: string;
+    constructor(message: string, syncDigest: string);
+}
+/** Validates, deduplicates, clock-aligns, and persists high-volume multi-sensor mission frames under strict backpressure. */
+declare function ingestMissionPayloadBatch(frames: MissionFrame[], policy: MissionPipelinePolicy, options?: MissionBatchOptions): Promise<MissionSyncReport>;
+/** Benchmarks 1000-frame multi-sensor processing latency (p95Ms) and 12 fault-handling cases before vs after. */
+declare function evaluateMissionPipelineBenchmark(frameCount?: number): Promise<MissionBenchmarkSummary>;
+
+export { type AiArchitectureKind, type AlignedSensorGroup, type ArchitectureSla, type BronzeRecord, type CloudResourceSpec, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type ComparatorBenchCase, type ComparatorOptions, type ComparisonReport, type Consumer, ControlledReleaseError, type ControlledReleaseReport, type ControlledReleaseSpec, DEFAULT_RUBRIC, type DatasetVersionRef, type DeploymentBundleSpec, type DeploymentControlFinding, type DriftObservation, type EnvironmentTarget, type EvalCaseMetrics, EvalComparatorError, type EvalSuiteSummary, type ExperimentMetrics, type ExperimentRun, type IacProvider, type MedallionBatchResult, type MedallionStreamOptions, type Message, MissionBackpressureError, type MissionBatchOptions, type MissionBenchmarkSummary, type MissionFrame, MissionPipelineError, type MissionPipelinePolicy, MissionSinkError, type MissionSyncReport, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PayloadModality, type PipelinePolicySpec, type PlatformPreflightReport, type ProbeOutcome, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedFrameRecord, type RejectedRecord, type ReleaseProbeFn, type ReleaseStepSpec, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type StackLayer, type StepDiagnosticResult, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, auditDeploymentBundle, compactMedallionBatch, compareAiArchitectures, evaluateMissionPipelineBenchmark, evaluateModelSuite, ingestMissionPayloadBatch, processMedallionStream, repairEnvelope, runComparatorEvalSuite, verifyControlledRelease, verifyEnvelope };
