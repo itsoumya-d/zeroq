@@ -71,6 +71,12 @@ ZeroQ pairs with [`certiflow-ai`](https://github.com/itsoumya-d/certiflow-ai) so
 Measured before -> after on a 6-event fixture: `hasCertiFlowAdapter: false` -> `rowsIn=6, rowsOut=4, rowsRejected=2, duplicatesDropped=1, conservationOk=true, status="pass"` in `39.03 ms` (`108/108` tests passing; limit: requires a running `certiflow-ai` server at `CERTIFLOW_AI_URL` and keeps compaction checkpoints in memory).
 Run against a running `certiflow-ai` instance: `CERTIFLOW_AI_URL=http://127.0.0.1:3000 node integrations/certiflow-ai/example.mjs --fixture integrations/certiflow-ai/fixtures/events.json`
 
+### Integration with aeo_geo
+
+ZeroQ pairs with [`aeo_geo`](https://github.com/itsoumya-d/aeo_geo) so `compactFileAndSubmitAudit` compacts raw ingest streams (`rowsIn === rowsOut + rowsRejected`) and submits governance summaries to `aeo_geo`'s public `POST /api/free-audit` endpoint without copying code.
+Run the end-to-end fixture example (with a local stub implementing `/api/free-audit`): `node integrations/aeo_geo/example.mjs`
+Limit: the included example uses a local stub server for offline CI; pass `AEO_GEO_URL` to target a live `aeo_geo` deployment.
+
 ### Multi-Source Partition Compaction & Schema Contracts
 
 `compactMedallionBatch` (and `node bin/zeroq-cli.mjs compact <events.json> --key <field>`) deduplicates replayed message IDs, enforces `maxLateMs` watermarks and `numericBounds` contracts, and partitions Silver records by `daily` or `hourly` bucket with strict conservation (`rowsIn === rowsOut + rowsRejected`).
