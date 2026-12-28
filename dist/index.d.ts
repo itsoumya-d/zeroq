@@ -476,4 +476,58 @@ declare function ingestMissionPayloadBatch(frames: MissionFrame[], policy: Missi
 /** Benchmarks 1000-frame multi-sensor processing latency (p95Ms) and 12 fault-handling cases before vs after. */
 declare function evaluateMissionPipelineBenchmark(frameCount?: number): Promise<MissionBenchmarkSummary>;
 
-export { type AiArchitectureKind, type AlignedSensorGroup, type ArchitectureSla, type BronzeRecord, type CloudResourceSpec, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type ComparatorBenchCase, type ComparatorOptions, type ComparisonReport, type Consumer, ControlledReleaseError, type ControlledReleaseReport, type ControlledReleaseSpec, DEFAULT_RUBRIC, type DatasetVersionRef, type DeploymentBundleSpec, type DeploymentControlFinding, type DriftObservation, type EnvironmentTarget, type EvalCaseMetrics, EvalComparatorError, type EvalSuiteSummary, type ExperimentMetrics, type ExperimentRun, type IacProvider, type MedallionBatchResult, type MedallionStreamOptions, type Message, MissionBackpressureError, type MissionBatchOptions, type MissionBenchmarkSummary, type MissionFrame, MissionPipelineError, type MissionPipelinePolicy, MissionSinkError, type MissionSyncReport, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PayloadModality, type PipelinePolicySpec, type PlatformPreflightReport, type ProbeOutcome, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedFrameRecord, type RejectedRecord, type ReleaseProbeFn, type ReleaseStepSpec, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type StackLayer, type StepDiagnosticResult, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, auditDeploymentBundle, compactMedallionBatch, compareAiArchitectures, evaluateMissionPipelineBenchmark, evaluateModelSuite, ingestMissionPayloadBatch, processMedallionStream, repairEnvelope, runComparatorEvalSuite, verifyControlledRelease, verifyEnvelope };
+/**
+ * Frontend Architecture & Quality Gate
+ * Audits layered TypeScript/React snapshots for strict typing, import boundaries,
+ * circular dependencies, test coverage, frame budgets, and accessibility.
+ */
+interface FrontendModuleSpec {
+    path: string;
+    layer: string;
+    imports: string[];
+    hasUnitTest: boolean;
+    anyCount: number;
+}
+interface FrontendSnapshot {
+    strictTs: boolean;
+    ciConfigured: boolean;
+    e2eTestCount: number;
+    maxObservedFrameMs: number;
+    a11yViolations: number;
+    modules: FrontendModuleSpec[];
+}
+interface FrontendArchPolicy {
+    layerOrder: string[];
+    requireStrictTs?: boolean;
+    requireCiPipeline?: boolean;
+    requireE2eTests?: boolean;
+    maxAnyCount?: number;
+    minUnitTestRatio?: number;
+    maxFrameBudgetMs?: number;
+    maxA11yViolations?: number;
+}
+type ArchViolationCode = 'STRICT_TS_DISABLED' | 'ANY_COUNT_EXCEEDED' | 'CI_NOT_CONFIGURED' | 'E2E_TESTS_MISSING' | 'UNIT_TEST_RATIO_LOW' | 'FRAME_BUDGET_EXCEEDED' | 'A11Y_VIOLATIONS' | 'LAYER_BOUNDARY_VIOLATION' | 'UNRESOLVED_IMPORT' | 'CIRCULAR_DEPENDENCY';
+interface ArchViolation {
+    code: ArchViolationCode;
+    target: string;
+    message: string;
+}
+interface FrontendArchReport {
+    passed: boolean;
+    modulesChecked: number;
+    cleanModules: number;
+    violatingModules: number;
+    conservationOk: boolean;
+    unitTestRatio: number;
+    violations: ArchViolation[];
+}
+type FrontendArchErrorStage = 'invalid_input' | 'invalid_policy' | 'load_failed';
+declare class FrontendArchGateError extends Error {
+    readonly stage: FrontendArchErrorStage;
+    constructor(stage: FrontendArchErrorStage, message: string);
+}
+type FrontendSnapshotLoader = () => FrontendSnapshot | Promise<FrontendSnapshot>;
+declare function auditFrontendArchitecture(snapshot: FrontendSnapshot, policy: FrontendArchPolicy): FrontendArchReport;
+declare function auditFrontendFromLoader(loader: FrontendSnapshotLoader, policy: FrontendArchPolicy): Promise<FrontendArchReport>;
+
+export { type AiArchitectureKind, type AlignedSensorGroup, type ArchViolation, type ArchViolationCode, type ArchitectureSla, type BronzeRecord, type CloudResourceSpec, type CompactionCheckpoint, type CompactionOptions, type CompactionResult, type ComparatorBenchCase, type ComparatorOptions, type ComparisonReport, type Consumer, ControlledReleaseError, type ControlledReleaseReport, type ControlledReleaseSpec, DEFAULT_RUBRIC, type DatasetVersionRef, type DeploymentBundleSpec, type DeploymentControlFinding, type DriftObservation, type EnvironmentTarget, type EvalCaseMetrics, EvalComparatorError, type EvalSuiteSummary, type ExperimentMetrics, type ExperimentRun, type FrontendArchErrorStage, FrontendArchGateError, type FrontendArchPolicy, type FrontendArchReport, type FrontendModuleSpec, type FrontendSnapshot, type FrontendSnapshotLoader, type IacProvider, type MedallionBatchResult, type MedallionStreamOptions, type Message, MissionBackpressureError, type MissionBatchOptions, type MissionBenchmarkSummary, type MissionFrame, MissionPipelineError, type MissionPipelinePolicy, MissionSinkError, type MissionSyncReport, MlopsRegistryError, ModelLineageRegistry, type ModelStage, type NumericBounds, type PayloadModality, type PipelinePolicySpec, type PlatformPreflightReport, type ProbeOutcome, type PromotionPolicy, type QuarantineRecord, type RegistryEntry, type RejectedFrameRecord, type RejectedRecord, type ReleaseProbeFn, type ReleaseStepSpec, type RepairResult, type RepairRoundLog, type RetrainingTriggerDecision, type Rubric, type RubricCheck, type Scd2DimensionRecord, type SilverRecord, type StackLayer, type StepDiagnosticResult, type Subscription, type SuiteEvaluationSummary, type VerificationResult, type VerificationViolation, ZeroQ, type ZeroQOptions, auditDeploymentBundle, auditFrontendArchitecture, auditFrontendFromLoader, compactMedallionBatch, compareAiArchitectures, evaluateMissionPipelineBenchmark, evaluateModelSuite, ingestMissionPayloadBatch, processMedallionStream, repairEnvelope, runComparatorEvalSuite, verifyControlledRelease, verifyEnvelope };
