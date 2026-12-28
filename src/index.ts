@@ -13,3 +13,4 @@ export * from './platform-preflight';
 export * from './controlled-release';
 export * from './ai-eval-comparator';
 export * from './mission-payload-pipeline';
+export * from './frontend-arch-gate';

@@ -126,6 +126,28 @@ const report = await verifyControlledRelease(manifest, {
 Measured before -> after (`node --test tests/controlled-release.test.mjs`): `0 / 7` tests passing before (`ControlledReleaseError` / `verifyControlledRelease` absent, `110.8 ms`) -> `7 / 7` tests passing after in `181.6 ms` (`npm test`: `101 / 101` passing in `1518.4 ms`).
 Not covered yet: executes injected TypeScript probes or `staticResults` fixtures rather than opening live SSH/Ansible/Kubernetes sessions directly.
 
+### Frontend Architecture & Quality Gate
+
+`auditFrontendArchitecture` (and `auditFrontendFromLoader`) evaluates a frontend repository snapshot across the guardrails needed to scale from a single engineer to a team: strict TypeScript posture, `any` escape-hatch caps, directed layer import boundaries, DFS circular-dependency detection, unit/E2E test coverage ratios, 16 ms render frame budgets, and accessibility violation caps, with `modulesChecked === cleanModules + violatingModules` conservation.
+
+```typescript
+import { auditFrontendArchitecture } from './dist/index.mjs';
+
+const report = auditFrontendArchitecture(snapshot, {
+  layerOrder: ['shared', 'ui', 'features', 'pages'],
+  requireStrictTs: true,
+  requireCiPipeline: true,
+  requireE2eTests: true,
+  maxAnyCount: 0,
+  minUnitTestRatio: 0.5,
+  maxFrameBudgetMs: 16,
+  maxA11yViolations: 0,
+});
+```
+
+Measured before -> after (`node --test tests/frontend-arch-gate.test.mjs`): `4/12` caught (TS-only check) -> **`12/12`** caught (`7/7` tests passing, zero new dependencies, zero network calls).
+Not covered yet: operates on exported JSON/object snapshots rather than parsing TypeScript ASTs or running Playwright directly.
+
 ---
 
 ## Installation
