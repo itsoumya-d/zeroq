@@ -14,3 +14,4 @@ export * from './controlled-release';
 export * from './ai-eval-comparator';
 export * from './mission-payload-pipeline';
 export * from './frontend-arch-gate';
+export * from './rag-tool-guard';

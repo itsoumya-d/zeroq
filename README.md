@@ -602,6 +602,17 @@ console.log(report.framesAccepted, report.alignedGroups, report.syncDigest);
 
 ## Use it from an agent
 
+### Grounded RAG & Tool-Calling Guard (`runGroundedRagToolCall`)
+
+`src/rag-tool-guard.ts` gates messy-data retrieval and tool execution with deterministic 256-bit chunk deduplication, prompt-injection quarantine, `allowedTools` allowlisting, integer-cent `maxCostCents` caps, `timeoutMs` error wrapping (preserving `auditDigest`), secret redaction, and ungrounded-citation detection (`NEEDS_REVIEW`).
+
+```bash
+npm run build && node --test tests/rag-tool-guard.test.mjs
+# 0 / 7 RAG & tool-calling checks before -> 7 / 7 after (chunksIn === chunksKept + chunksDropped + chunksQuarantined)
+```
+
+Limits: uses deterministic token-overlap retrieval over caller-supplied chunks and an injected async `executor`; live vector databases and LLM provider SDKs remain caller-supplied.
+
 Run ZeroQ envelope verification, repair previews, and medallion transforms directly from Claude Code, Codex, or Cursor using [skills/zeroq/SKILL.md](skills/zeroq/SKILL.md):
 
 ```bash
